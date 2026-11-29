@@ -23,6 +23,7 @@ public class Model {
     private final Supplier<float[]> vboSupplier;
     private float[] vboData = null;
     private final LinkedHashMap<String, ModelGroup> groups;
+    private List<Chunk> chunks = Collections.emptyList();
 
     public final boolean hasSpecular;
     public final boolean hasNormal;
@@ -45,10 +46,18 @@ public class Model {
     public Model(Identifier location, VAOLayout layout, Supplier<float[]> vboSupplier, LinkedHashMap<String, ModelGroup> groups,
                  boolean hasSpecular, boolean hasNormal, boolean isSmoothShading,
                  int packedTextureWidth, int packedTextureHeight) {
+        this(location, layout, vboSupplier, groups, hasSpecular, hasNormal, isSmoothShading,
+             packedTextureWidth, packedTextureHeight, Collections.emptyList());
+    }
+
+    public Model(Identifier location, VAOLayout layout, Supplier<float[]> vboSupplier, LinkedHashMap<String, ModelGroup> groups,
+                 boolean hasSpecular, boolean hasNormal, boolean isSmoothShading,
+                 int packedTextureWidth, int packedTextureHeight, List<Chunk> chunks) {
         this.location = location;
         this.layout = layout;
         this.vboSupplier = vboSupplier;
         this.groups = groups;
+        this.chunks = chunks;
         this.hasSpecular = hasSpecular;
         this.hasNormal = hasNormal;
         this.isSmoothShading = isSmoothShading;
@@ -82,6 +91,25 @@ public class Model {
     /** @return the named groups of this model, keyed by group name */
     public Map<String, ModelGroup> getGroups() {
         return groups;
+    }
+
+    // Optional per-piece draw ranges. Non-chunked models return an empty list.
+    public List<Chunk> getChunks() {
+        return chunks;
+    }
+
+    // A contiguous run of faces that belongs to one logical piece and can be drawn with its
+    // own lightmap. anchor is the model space position used to sample that light.
+    public static final class Chunk {
+        public final Vec3d anchor;
+        public final int faceStart;
+        public final int faceEnd;
+
+        public Chunk(Vec3d anchor, int faceStart, int faceEnd) {
+            this.anchor = anchor;
+            this.faceStart = faceStart;
+            this.faceEnd = faceEnd;
+        }
     }
 
     /** @return the set of group names in this model */

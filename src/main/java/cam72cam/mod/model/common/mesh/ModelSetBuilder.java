@@ -1,6 +1,7 @@
 package cam72cam.mod.model.common.mesh;
 
 import cam72cam.mod.model.obj.VertexBuffer;
+import cam72cam.mod.math.Vec3d;
 import cam72cam.mod.render.common.ModelRenderer;
 import cam72cam.mod.render.obj.OBJRender;
 import cam72cam.mod.render.opengl.VBO;
@@ -34,6 +35,28 @@ public class ModelSetBuilder {
     private final IdentityHashMap<Matrix4, Matrix3f> normalMats = new IdentityHashMap<>();
     private int faceCount;
 
+    private final List<ChunkAction> chunkActions = new ArrayList<>();
+    private ChunkAction currentChunk = null;
+
+    private static final class ChunkAction {
+        final List<Append> appends = new ArrayList<>();
+        final Vec3d anchor;
+
+        ChunkAction(Vec3d anchor) {
+            this.anchor = anchor;
+        }
+    }
+
+    private static final class Append {
+        final String group;
+        final Matrix4 matrix;
+
+        Append(String group, Matrix4 matrix) {
+            this.group = group;
+            this.matrix = matrix;
+        }
+    }
+
     public static ModelSetBuilder of(Model model) {
         return new ModelSetBuilder(model);
     }
@@ -57,6 +80,9 @@ public class ModelSetBuilder {
         }
         for (Map.Entry<String, ModelGroup> name : base.getGroups().entrySet()) {
             actions.computeIfAbsent(name.getKey(), k -> new ArrayList<>()).add(m);
+            if (currentChunk != null) {
+                currentChunk.appends.add(new Append(name.getKey(), m));
+            }
             faceCount += name.getValue().faceEnd - name.getValue().faceStart + 1;
         }
         return this;
@@ -78,9 +104,40 @@ public class ModelSetBuilder {
                 throw new IllegalArgumentException(name + " is not a valid group for model" + base.location());
             }
             actions.computeIfAbsent(name, k -> new ArrayList<>()).add(m);
+            if (currentChunk != null) {
+                currentChunk.appends.add(new Append(name, m));
+            }
             faceCount += group.faceEnd - group.faceStart + 1;
         }
         return this;
+    }
+
+    // Starts a chunk whose light is sampled at anchor (model space). All subsequent appends
+    // are recorded as one contiguous draw range until endChunk() is called.
+    public ModelSetBuilder beginChunk(Vec3d anchor) {
+        if (anchor == null) {
+            throw new IllegalArgumentException("Chunk anchor is required");
+        }
+        if (currentChunk != null) {
+            throw new IllegalStateException("Nested chunks are not supported");
+        }
+        currentChunk = new ChunkAction(anchor);
+        return this;
+    }
+
+    public ModelSetBuilder endChunk() {
+        if (currentChunk == null) {
+            throw new IllegalStateException("No open chunk");
+        }
+        if (!currentChunk.appends.isEmpty()) {
+            chunkActions.add(currentChunk);
+        }
+        currentChunk = null;
+        return this;
+    }
+
+    public boolean hasOpenChunk() {
+        return currentChunk != null;
     }
 
     public GeneratedModel build() {
@@ -109,6 +166,26 @@ public class ModelSetBuilder {
         return new GeneratedModel(base, loc, () -> dstData, groups);
     }
 
+    // Builds a model whose faces are ordered chunk by chunk. Each chunk is a contiguous
+    // draw range with a model-space anchor that is used to sample lighting per piece.
+    public GeneratedModel buildChunked() {
+        if (currentChunk != null) {
+            throw new IllegalStateException("Unclosed chunk");
+        }
+        if (chunkActions.isEmpty()) {
+            return build();
+        }
+
+        float[] dstData = new float[faceCount * 3 * stride];
+        List<Model.Chunk> chunks = buildChunkData(dstData);
+
+        LinkedHashMap<String, ModelGroup> groups = new LinkedHashMap<>();
+        groups.put("all", ModelGroup.lazy("all", 0, faceCount - 1, dstData, layout));
+
+        Identifier loc = new Identifier(base.location().getDomain(), base.location().getPath() + "_build" + nextId.getAndIncrement());
+        return new GeneratedModel(base, loc, () -> dstData, groups, chunks);
+    }
+
     public VBO buildVBO() {
         Map<String, List<Matrix4>> actions = new TreeMap<>(this.actions);
         return new VBO(() -> {
@@ -126,6 +203,53 @@ public class ModelSetBuilder {
             }
             return new VertexBuffer(dstData, layout.has(VAOLayout.Usage.NORMAL));
         }, s -> ModelRenderer.DEFAULT_CONFIG.apply(s, base));
+    }
+
+    // VBO counterpart of buildChunked(): faces are ordered chunk by chunk and the resulting
+    // buffer carries chunk ranges so callers can draw each piece with its own lightmap.
+    public VBO buildVBOChunked() {
+        if (currentChunk != null) {
+            throw new IllegalStateException("Unclosed chunk");
+        }
+        if (chunkActions.isEmpty()) {
+            return buildVBO();
+        }
+
+        // Transform once up front so the chunk ranges are available immediately; the data is
+        // handed to the loader thread as-is and only rebuilt if the VBO is re-initialized after
+        // being freed.
+        float[][] dataHolder = { new float[faceCount * 3 * stride] };
+        List<Model.Chunk> chunks = buildChunkData(dataHolder[0]);
+        return new VBO(() -> {
+            float[] dstData = dataHolder[0];
+            if (dstData == null) {
+                dstData = new float[faceCount * 3 * stride];
+                buildChunkData(dstData);
+            }
+            dataHolder[0] = null;
+            return new VertexBuffer(dstData, layout.has(VAOLayout.Usage.NORMAL));
+        }, s -> ModelRenderer.DEFAULT_CONFIG.apply(s, base), chunks);
+    }
+
+    // Writes the chunk-ordered vertex data into dstData and returns the chunk ranges.
+    private List<Model.Chunk> buildChunkData(float[] dstData) {
+        float[] srcData = base.getVboData();
+        int faceStride = stride * 3;
+        int dstCursor = 0;
+        List<Model.Chunk> chunks = new ArrayList<>(chunkActions.size());
+        for (ChunkAction action : chunkActions) {
+            int faceStart = dstCursor / faceStride;
+            for (Append append : action.appends) {
+                ModelGroup group = base.getGroups().get(append.group);
+                int length = (group.faceEnd - group.faceStart + 1) * 3 * stride;
+                dstCursor = copyAndTransform(srcData, group.faceStart * 3 * stride, dstData, dstCursor, length, append.matrix);
+            }
+            int faceEnd = (dstCursor / faceStride) - 1;
+            if (faceEnd >= faceStart) {
+                chunks.add(new Model.Chunk(action.anchor, faceStart, faceEnd));
+            }
+        }
+        return chunks;
     }
 
     private int copyAndTransform(float[] source, int src, float[] target, int dst, int len, Matrix4 transform) {

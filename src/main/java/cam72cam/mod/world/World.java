@@ -18,6 +18,7 @@ import cam72cam.mod.math.Vec3d;
 import cam72cam.mod.math.Vec3i;
 import cam72cam.mod.serialization.TagCompound;
 import cam72cam.mod.util.Facing;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.core.BlockPos;
@@ -828,6 +829,29 @@ public class World {
 
     public float getSkyLightLevel(Vec3i pos) {
         return internal.getBrightness(LightLayer.SKY, pos.internal()) / 15f;
+    }
+
+    private static final ThreadLocal<BlockPos.MutableBlockPos> LIGHT_QUERY_POS =
+            ThreadLocal.withInitial(BlockPos.MutableBlockPos::new);
+
+    @OnlyIn(Dist.CLIENT)
+    public int getPackedLight(double x, double y, double z) {
+        BlockPos.MutableBlockPos pos = LIGHT_QUERY_POS.get();
+        pos.set((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
+        int packed = LevelRenderer.getLightColor(internal, pos);
+        if (packed != 0xF000F0) {
+            return packed;
+        }
+        // getLightColor reports emissive-rendering blocks as a pseudo full-bright value, which the
+        // shader would then treat as "always lit". Fall back to the real layer brightness instead.
+        int sky = internal.getBrightness(LightLayer.SKY, pos);
+        int block = internal.getBrightness(LightLayer.BLOCK, pos);
+        return (sky << 20) | (block << 4);
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    public int getPackedLight(Vec3d pos) {
+        return getPackedLight(pos.x, pos.y, pos.z);
     }
 
     public interface EntityLifecycleListener {

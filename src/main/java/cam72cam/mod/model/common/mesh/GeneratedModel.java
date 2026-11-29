@@ -3,6 +3,7 @@ package cam72cam.mod.model.common.mesh;
 import cam72cam.mod.resource.Identifier;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.function.Supplier;
 
 /**
@@ -11,6 +12,12 @@ import java.util.function.Supplier;
 public final class GeneratedModel extends Model {
     public GeneratedModel(Model base, Identifier loc, Supplier<float[]> vboSupplier, LinkedHashMap<String, ModelGroup> groups) {
         super(loc, base.getLayout(), vboSupplier, groups, base.hasSpecular, base.hasNormal, base.isSmoothShading, base.packedTextureWidth, base.packedTextureHeight);
+        // Share the source model's texture lifetime
+        shareTexturesWith(base);
+    }
+
+    public GeneratedModel(Model base, Identifier loc, Supplier<float[]> vboSupplier, LinkedHashMap<String, ModelGroup> groups, List<Chunk> chunks) {
+        super(loc, base.getLayout(), vboSupplier, groups, base.hasSpecular, base.hasNormal, base.isSmoothShading, base.packedTextureWidth, base.packedTextureHeight, chunks);
         // Share the source model's texture lifetime
         shareTexturesWith(base);
     }
