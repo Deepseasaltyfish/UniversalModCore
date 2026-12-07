@@ -85,7 +85,6 @@ public class ClientEvents {
     public static final Event<Runnable> TICK = new Event<>();
     @Deprecated // TODO find a better hack
     public static final Event<Runnable> TICK_POST = new Event<>();
-    public static final Event<Runnable> FRAME = new Event<>();
     public static final Event<Function<Player.Hand, Boolean>> DRAG = new Event<>();
     public static final Event<Function<Double, Boolean>> SCROLL = new Event<>();
     public static final Event<Function<Player.Hand, Boolean>> CLICK = new Event<>();
@@ -219,7 +218,6 @@ public class ClientEvents {
 
         @SubscribeEvent
         public static void onFrame(RenderFrameEvent.Pre event) {
-            FRAME.execute(Runnable::run);
             if (dragPos != null) {
                 //Minecraft.getMinecraft().mouseHelper.mouseXYChange();
                 dragPos = dragPos.add(Minecraft.getInstance().mouseHandler.getXVelocity(), Minecraft.getInstance().mouseHandler.getYVelocity(), 0);
