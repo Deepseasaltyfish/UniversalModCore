@@ -22,9 +22,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.particles.SimpleParticleType;
@@ -51,7 +48,7 @@ import net.neoforged.neoforge.common.SpecialPlantable;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.IItemHandlerModifiable;
-import org.apache.commons.lang3.NotImplementedException;
+import org.jetbrains.annotations.ApiStatus;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -110,7 +107,9 @@ public class World {
             return;
         }
 
-        if (getWorld(world) == null) {
+        World existing = getWorld(world);
+        if (existing == null || existing.internal != world) {
+            if (existing != null && existing.isServer) EntityPool.unload(existing);
             World worldWrap = new World(world);
             getWorldMap(world).put(worldWrap.getId(), worldWrap);
         }
@@ -125,7 +124,12 @@ public class World {
 
         CommonEvents.World.LOAD.subscribe(World::loadWorld);
 
-        CommonEvents.World.UNLOAD.subscribe(world -> getWorldMap(world).remove(id(world)));
+        CommonEvents.World.UNLOAD.subscribe(world -> {
+            World previous = getWorld(world);
+            if (previous == null || previous.internal != world) return;
+            getWorldMap(world).remove(previous.getId());
+            if (previous.isServer) EntityPool.unload(previous);
+        });
 
         CommonEvents.World.TICK.subscribe(world -> onTicks.forEach(fn -> fn.accept(get(world))));
 
@@ -219,14 +223,13 @@ public class World {
 
     /* Event Methods */
 
-    /**
-     * Handle tracking entities that have been added to the internal world.
-     * Wiring from WorldEventListener
-     */
-    void onEntityAdded(net.minecraft.world.entity.Entity entityIn) {
-        if (entityByID.containsKey(entityIn.getId())) {
-            // Dupe
-            return;
+    @ApiStatus.Internal
+    public void onEntityAdded(net.minecraft.world.entity.Entity entityIn) {
+        if (isServer && entityIn instanceof ModdedEntity me && EntityPool.isPendingJoin(this, me)) return;
+        Entity previous = entityByID.get(entityIn.getId());
+        if (previous != null) {
+            if (previous.internal == entityIn) return;
+            onEntityRemoved(previous.internal);
         }
 
         Entity entity;
@@ -246,24 +249,40 @@ public class World {
         entitiesByClass.get(entity.getClass()).add(entity);
         entityByID.put(entityIn.getId(), entity);
         entityByUUID.put(entity.getUUID(), entity);
+
+        for (EntityLifecycleListener listener : lifecycleListeners) {
+            try {
+                listener.onEntityAdded(entityIn);
+            } catch (Exception e) {
+                ModCore.catching(e);
+            }
+        }
     }
 
-    /**
-     * Handle tracking entities that have been removed from the internal world.
-     * Wiring from WorldEventListener
-     */
-    void onEntityRemoved(net.minecraft.world.entity.Entity entity) {
+    @ApiStatus.Internal
+    public void onEntityRemoved(net.minecraft.world.entity.Entity entity) {
         if(entity == null) {
             ModCore.warn("Somehow removed a null entity?");
             return;
         }
-        for (List<Entity> value : entitiesByClass.values()) {
-            value.removeIf(inner -> inner.getUUID().equals(entity.getUUID()));
+        // A late removal must not clear a newer shell with the same UUID or ID.
+        Entity current = entityByID.get(entity.getId());
+        if (current != null && current.internal == entity) {
+            entityByID.remove(entity.getId());
+            if (entityByUUID.get(entity.getUUID()) == current) entityByUUID.remove(entity.getUUID());
+            List<Entity> entries = entitiesByClass.get(current.getClass());
+            if (entries != null) entries.removeIf(inner -> inner == current);
         }
-        entityByID.remove(entity.getId());
-        entityByUUID.remove(entity.getUUID());
         if (entity instanceof ModdedEntity){
             tracker.leave((ModdedEntity) entity);
+        }
+
+        for (EntityLifecycleListener listener : lifecycleListeners) {
+            try {
+                listener.onEntityRemoved(entity);
+            } catch (Exception e) {
+                ModCore.catching(e);
+            }
         }
     }
 
@@ -290,6 +309,10 @@ public class World {
     /** Find UMC entity by MC Entity, assuming type */
     public <T extends Entity> T getEntity(UUID id, Class<T> type) {
         Entity ent = entityByUUID.get(id);
+        if (ent == null) {
+            CustomEntity offline = EntityPool.lookupOfflineEntity(this, id);
+            if (offline != null) ent = offline;
+        }
         if (ent == null) {
             return null;
         }
@@ -810,5 +833,18 @@ public class World {
 
     public float getSkyLightLevel(Vec3i pos) {
         return internal.getBrightness(LightLayer.SKY, pos.internal()) / 15f;
+    }
+
+    @ApiStatus.Internal
+    public interface EntityLifecycleListener {
+        void onEntityAdded(net.minecraft.world.entity.Entity entity);
+        void onEntityRemoved(net.minecraft.world.entity.Entity entity);
+    }
+
+    private static final List<EntityLifecycleListener> lifecycleListeners = new ArrayList<>();
+
+    @ApiStatus.Internal
+    public static void registerLifecycleListener(EntityLifecycleListener listener) {
+        lifecycleListeners.add(listener);
     }
 }

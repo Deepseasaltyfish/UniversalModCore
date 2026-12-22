@@ -25,6 +25,17 @@ public class Entity {
     /** The wrapped MC construct.  Do not use directly */
     public net.minecraft.world.entity.Entity internal;
 
+    private boolean addedToChunk = false;
+
+    /** For pooled entities, whether the current Minecraft instance is tracked in the world. */
+    public boolean isAddedToChunk() {
+        return addedToChunk;
+    }
+
+    void setAddedToChunk(boolean added) {
+        this.addedToChunk = added;
+    }
+
     /** Wrap a MC entity in UMC entity.  Do not use directly. */
     public Entity(net.minecraft.world.entity.Entity entity) {
         this.internal = entity;

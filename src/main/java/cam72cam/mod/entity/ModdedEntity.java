@@ -86,6 +86,12 @@ public class ModdedEntity extends Entity implements IEntityWithComplexSpawn {
         iCollision = ICollision.get(self);
     }
 
+    // Offline entities only advance mod logic, not network state or passengers.
+    void offlineTick() {
+        this.tickCount++;
+        iTickable.onTick();
+    }
+
     private final SingleCache<IBoundingBox, AABB> cachedCollisionBB = new SingleCache<>(BoundingBox::from);
     private final SingleCache<IBoundingBox, AABB> cachedRenderBB = new SingleCache<>(internal -> {
         AABB bb = BoundingBox.from(internal);
@@ -182,6 +188,7 @@ public class ModdedEntity extends Entity implements IEntityWithComplexSpawn {
      * @see #load
      */
     private void save(TagCompound data) {
+        data.setString("id", BuiltInRegistries.ENTITY_TYPE.getKey(getType()).toString());
         this.roll = getEntityData().get(ROLL);
         this.prevRoll = getEntityData().get(PREV_ROLL);
 
@@ -257,9 +264,14 @@ public class ModdedEntity extends Entity implements IEntityWithComplexSpawn {
      */
     @Override
     public final void tick() {
+        // A rejected spawn can reach the client tick before removal.
+        if (refusedToJoin != null) return;
+        if (self == null) return;
+
         if (!level().isClientSide()) {
             this.getEntityData().set(PREV_ROLL, getEntityData().get(ROLL));
         }
+        this.tickCount++;
         iTickable.onTick();
         try {
             self.sync.send();
@@ -586,11 +598,10 @@ public class ModdedEntity extends Entity implements IEntityWithComplexSpawn {
     }
 
     private void applySavedVelocity(TagCompound data) {
+        if (!data.hasKey("Motion")) return;
         ListTag vel = data.internal.getList("Motion", 6);
-        double x = vel.getDouble(0);
-        double y = vel.getDouble(1);
-        double z = vel.getDouble(2);
-        super.setDeltaMovement(x, y, z);
+        if (vel.size() < 3) return;
+        super.setDeltaMovement(vel.getDouble(0), vel.getDouble(1), vel.getDouble(2));
     }
 
     /*
@@ -696,4 +707,25 @@ public class ModdedEntity extends Entity implements IEntityWithComplexSpawn {
         return super.getCapability(capability, facing);
     }
      */
+
+    boolean isAddedToChunk() {
+        return this.self.isAddedToChunk();
+    }
+
+    void setAddedToChunk(boolean added) {
+        if (self != null) {
+            self.setAddedToChunk(added);
+        }
+    }
+
+    /** Saves the current entity state, including the type ID required for pool restoration. */
+    public TagCompound serializeToTagCompound() {
+        CompoundTag tag = new CompoundTag();
+        this.saveWithoutId(tag);
+        return new TagCompound(tag);
+    }
+
+    void deserializeFromTagCompound(TagCompound data) {
+        this.load(data.internal);
+    }
 }
