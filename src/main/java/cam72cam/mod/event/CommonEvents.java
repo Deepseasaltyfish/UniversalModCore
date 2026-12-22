@@ -24,6 +24,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.event.entity.EntityEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -151,6 +152,14 @@ public class CommonEvents {
             //We only want server side
             if (!event.getLevel().isClientSide()) {
                 World.TICK.execute(x -> x.accept(event.getLevel()));
+            }
+        }
+
+        @SubscribeEvent
+        public static void onEntityLeaveLevel(EntityLeaveLevelEvent event) {
+            cam72cam.mod.world.World umcWorld = cam72cam.mod.world.World.get(event.getLevel());
+            if (umcWorld != null && !event.getLevel().isClientSide()) {
+                umcWorld.onEntityRemoved(event.getEntity());
             }
         }
 
