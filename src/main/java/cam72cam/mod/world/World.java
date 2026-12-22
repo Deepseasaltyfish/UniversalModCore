@@ -54,6 +54,7 @@ import net.neoforged.neoforge.items.IItemHandlerModifiable;
 import org.apache.commons.lang3.NotImplementedException;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -66,7 +67,7 @@ public class World {
     /* Static access to loaded worlds */
     private static final Map<String, World> clientWorlds = new HashMap<>();
     private static final Map<String, World> serverWorlds = new HashMap<>();
-    private static final Map<ResourceLocation, String> keyCache = new HashMap<>();
+    private static final Map<ResourceLocation, String> keyCache = new ConcurrentHashMap<>();
     private static final Queue<Consumer<World>> onTicks = new ConcurrentLinkedDeque<>();
 
     /** Internal, do not use */
@@ -209,6 +210,11 @@ public class World {
 
     private static String id(Level world) {
         return keyCache.computeIfAbsent(world.dimension().location(), ResourceLocation::toString);
+    }
+
+    /** Returns the namespaced dimension ID, not a unique identifier for the save. */
+    public String getStringId() {
+        return getId();
     }
 
     /* Event Methods */
@@ -358,6 +364,13 @@ public class World {
     /** Force a chunk for up to 5s */
     public void keepLoaded(Vec3i pos) {
         ChunkManager.flagEntityPos(this, pos);
+    }
+
+    /** Synchronously loads the containing chunk on the server without retaining a ticket. */
+    public void forceLoadChunkAt(Vec3i pos) {
+        if (this.isServer) {
+            internal.getChunk(pos.x >> 4, pos.z >> 4);
+        }
     }
 
     /** Internal, do not use */

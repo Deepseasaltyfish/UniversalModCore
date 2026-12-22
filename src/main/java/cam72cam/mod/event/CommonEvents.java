@@ -1,12 +1,12 @@
 package cam72cam.mod.event;
 
 import cam72cam.mod.ModCore;
+import cam72cam.mod.entity.ModdedEntity;
 import cam72cam.mod.event.platform.RegisterAdvancementEvent;
 import cam72cam.mod.event.platform.RegisterBlockTagEvent;
-import cam72cam.mod.event.platform.RegisterRecipeEvent;
 import cam72cam.mod.event.platform.RegisterItemTagEvent;
+import cam72cam.mod.event.platform.RegisterRecipeEvent;
 import cam72cam.mod.net.Packet;
-import cam72cam.mod.entity.ModdedEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -18,6 +18,7 @@ import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
@@ -34,6 +35,8 @@ import net.neoforged.neoforge.registries.RegisterEvent;
 import net.neoforged.neoforge.registries.RegisterEvent.RegisterHelper;
 import net.neoforged.neoforge.server.permission.events.PermissionGatherEvent;
 
+import java.io.File;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /** Registry of events that fire off on both client and server.  Do not use directly! */
@@ -50,6 +53,17 @@ public class CommonEvents {
         public static final Event<Consumer<ServerLevel>> SAVE = new Event<>();
         public static final Event<Consumer<Level>> TICK = new Event<>();
         public static final Event<Consumer<ChunkAccess>> LOAD_CHUNK = new Event<>();
+    }
+
+    /**
+     * Server-side persistence hooks. Each dimension receives the shared save root;
+     * use the world ID to distinguish dimension-specific files. LOAD runs after the
+     * world wrapper is available, UNLOAD before it is removed.
+     */
+    public static final class WorldData {
+        public static final Event<BiConsumer<cam72cam.mod.world.World, File>> LOAD = new Event<>();
+        public static final Event<BiConsumer<cam72cam.mod.world.World, File>> SAVE = new Event<>();
+        public static final Event<BiConsumer<cam72cam.mod.world.World, File>> UNLOAD = new Event<>();
     }
 
     public static final class Block {
@@ -94,7 +108,19 @@ public class CommonEvents {
         // World
         @SubscribeEvent
         public static void onWorldLoad(LevelEvent.Load event) {
-            World.LOAD.execute(x -> x.accept((Level)event.getLevel()));
+            World.LOAD.execute(x -> x.accept((Level) event.getLevel()));
+            if (event.getLevel() instanceof ServerLevel serverLevel) {
+                File worldDir = serverLevel.getServer().getWorldPath(LevelResource.ROOT).toFile();
+                WorldData.LOAD.execute(x -> x.accept(cam72cam.mod.world.World.get(serverLevel), worldDir));
+            }
+        }
+
+        @SubscribeEvent
+        public static void onWorldSave(LevelEvent.Save event) {
+            if (event.getLevel() instanceof ServerLevel serverLevel) {
+                File worldDir = serverLevel.getServer().getWorldPath(LevelResource.ROOT).toFile();
+                WorldData.SAVE.execute(x -> x.accept(cam72cam.mod.world.World.get(serverLevel), worldDir));
+            }
         }
 
         @SubscribeEvent
@@ -109,7 +135,14 @@ public class CommonEvents {
 
         @SubscribeEvent
         public static void onWorldUnload(LevelEvent.Unload event) {
-            World.UNLOAD.execute(x -> x.accept((Level)event.getLevel()));
+            if (event.getLevel() instanceof ServerLevel serverLevel) {
+                cam72cam.mod.world.World umcWorld = cam72cam.mod.world.World.get(serverLevel);
+                if (umcWorld != null) {
+                    File worldDir = serverLevel.getServer().getWorldPath(LevelResource.ROOT).toFile();
+                    WorldData.UNLOAD.execute(x -> x.accept(umcWorld, worldDir));
+                }
+            }
+            World.UNLOAD.execute(x -> x.accept((Level) event.getLevel()));
         }
 
         @SubscribeEvent
