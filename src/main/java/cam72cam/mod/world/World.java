@@ -131,6 +131,9 @@ public class World {
             if (previous.isServer) EntityPool.unload(previous);
         });
 
+        // Restore remembered chunks before simulations can interpret missing entities as deleted.
+        CommonEvents.World.TICK.subscribe(world -> ChunkManager.onWorldTickEarly(get(world)));
+
         CommonEvents.World.TICK.subscribe(world -> onTicks.forEach(fn -> fn.accept(get(world))));
 
         CommonEvents.World.TICK.subscribe(world -> get(world).checkLoadedEntities());
