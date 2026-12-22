@@ -56,6 +56,9 @@ public abstract class Packet {
     @TagField("umcWorld")
     private World world;
 
+    /** Optional binary payload sent after the tag. Empty payloads are received as {@code null}. */
+    protected byte[] raw;
+
     /** Entrypoint of registering a packet (Do in {@link ModEvent#CONSTRUCT} phase) */
     public static void register(Supplier<? extends Packet> sup, PacketDirection dir) {
         Packet packet = sup.get();
@@ -109,6 +112,7 @@ public abstract class Packet {
                  InvocationTargetException | NoSuchMethodException e) {
             throw new RuntimeException(e);
         }
+        newPacket.raw = msg.packet.raw;
         return newPacket;
     }
 
@@ -195,8 +199,16 @@ public abstract class Packet {
 
         public static StreamCodec<FriendlyByteBuf, Message> codec = StreamCodec.composite(
                 ByteBufCodecs.COMPOUND_TAG, Message::write,
+                ByteBufCodecs.BYTE_ARRAY, Message::writeRaw,
                 Message::new
         );
+
+        private Message(CompoundTag buff, byte[] raw) {
+            this(buff);
+            if (raw.length > 0) {
+                this.packet.raw = raw;
+            }
+        }
 
         public Message(Packet pkt) {
             this.packet = pkt;
@@ -230,6 +242,10 @@ public abstract class Packet {
 
         public static CompoundTag write(Message message) {
             return message.packet.data.internal;
+        }
+
+        private static byte[] writeRaw(Message message) {
+            return message.packet.raw != null ? message.packet.raw : new byte[0];
         }
 
         @Override
