@@ -29,6 +29,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
@@ -75,6 +76,8 @@ public class TileEntity extends net.minecraft.world.level.block.entity.BlockEnti
     // Set during initialization
     private final BlockEntity instance;
     public boolean hasTileData;
+
+    private TagCompound pendingInstanceData;
 
     // Cached
     private Vec3i umcPos;
@@ -231,11 +234,38 @@ public class TileEntity extends net.minecraft.world.level.block.entity.BlockEnti
 
         try {
             TagSerializer.deserialize(instanceData, instance);
-            instance.load(instanceData);
+            if (level != null) {
+                instance.load(instanceData);
+            } else {
+                // loadStatic deserializes before setLevel. The instance may need its world in load().
+                pendingInstanceData = instanceData;
+            }
         } catch (SerializationException e) {
             // TODO how should we handle this?
             throw new RuntimeException(e);
         }
+    }
+
+    private void flushPendingLoad() {
+        if (pendingInstanceData == null || level == null) return;
+        try {
+            instance.load(pendingInstanceData);
+        } catch (SerializationException e) {
+            throw new RuntimeException(e);
+        }
+        pendingInstanceData = null;
+    }
+
+    @Override
+    public void setLevel(Level level) {
+        super.setLevel(level);
+        flushPendingLoad();
+    }
+
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        flushPendingLoad();
     }
 
     /**
