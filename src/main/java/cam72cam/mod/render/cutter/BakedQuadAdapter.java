@@ -151,7 +151,7 @@ public class BakedQuadAdapter implements PrimitiveAdapter<BakedQuad, QuadTemplat
             int first = firstCorner(quadVerts, primitive.getDirection());
             for (int i = 0; i < 4; i++) writeVertex(data, i, quadVerts.get((first + i) & 3));
 
-            result.add(new BakedQuad(
+            result.add(new CutQuad(
                     data,
                     primitive.getTintIndex(),
                     primitive.getDirection(),
@@ -181,7 +181,7 @@ public class BakedQuadAdapter implements PrimitiveAdapter<BakedQuad, QuadTemplat
             int first = firstCorner(quad.getVertices(), template.facing.internal);
             for (int i = 0; i < 4; i++) writeVertex(data, i, quad.getVertices().get((first + i) & 3));
 
-            result.add(new BakedQuad(
+            result.add(new CutQuad(
                     data,
                     template.source.getTintIndex(),
                     template.facing.internal,
