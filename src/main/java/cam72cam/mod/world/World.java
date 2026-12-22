@@ -456,6 +456,7 @@ public class World {
             return null;
         }
         te.setLevel(internal);
+        te.onLoad();
         if (te.instance() == null) {
             ModCore.warn("Loaded " + te.isLoaded() + " " + data);
         }
