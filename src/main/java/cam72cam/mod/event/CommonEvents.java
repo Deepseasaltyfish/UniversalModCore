@@ -11,6 +11,8 @@ import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 import net.minecraftforge.event.world.BlockEvent;
 import net.minecraftforge.event.world.WorldEvent;
 
+import java.io.File;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /** Registry of events that fire off on both client and server.  Do not use directly! */
@@ -29,6 +31,13 @@ public class CommonEvents {
         public static final Event<Consumer<net.minecraft.world.World>> LOAD = new Event<>();
         public static final Event<Consumer<net.minecraft.world.World>> UNLOAD = new Event<>();
         public static final Event<Consumer<net.minecraft.world.World>> TICK = new Event<>();
+    }
+
+    /** Server save directory shared by all dimensions of this save. */
+    public static final class WorldData {
+        public static final Event<BiConsumer<cam72cam.mod.world.World, File>> LOAD = new Event<>();
+        public static final Event<BiConsumer<cam72cam.mod.world.World, File>> SAVE = new Event<>();
+        public static final Event<BiConsumer<cam72cam.mod.world.World, File>> UNLOAD = new Event<>();
     }
 
     public static final class Block {
@@ -58,11 +67,29 @@ public class CommonEvents {
         @SubscribeEvent
         public void onWorldLoad(WorldEvent.Load event) {
             World.LOAD.execute(x -> x.accept(event.world));
+            fireWorldData(event, WorldData.LOAD);
+        }
+
+        private void fireWorldData(WorldEvent event, Event<BiConsumer<cam72cam.mod.world.World, File>> callbacks) {
+            if (event.world.isRemote) return;
+            cam72cam.mod.world.World world = cam72cam.mod.world.World.get(event.world.provider.dimensionId, false);
+            if (world == null || world.internal != event.world) return;
+            File directory = event.world.getSaveHandler().getWorldDirectory();
+            callbacks.execute(x -> x.accept(world, directory));
+        }
+
+        @SubscribeEvent
+        public void onWorldSave(WorldEvent.Save event) {
+            fireWorldData(event, WorldData.SAVE);
         }
 
         @SubscribeEvent
         public void onWorldUnload(WorldEvent.Unload event) {
-            World.UNLOAD.execute(x -> x.accept(event.world));
+            try {
+                fireWorldData(event, WorldData.UNLOAD);
+            } finally {
+                World.UNLOAD.execute(x -> x.accept(event.world));
+            }
         }
 
         @SubscribeEvent

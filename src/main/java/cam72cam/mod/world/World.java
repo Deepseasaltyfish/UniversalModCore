@@ -89,7 +89,9 @@ public class World {
             return;
         }
 
-        if (getWorld(world) == null) {
+        World previous = getWorld(world);
+        if (previous == null || previous.internal != world) {
+            if (previous != null) previous.unload();
             World worldWrap = new World(world);
             getWorldMap(world).put(worldWrap.getId(), worldWrap);
             world.addWorldAccess(new WorldEventListener(worldWrap));
@@ -100,11 +102,26 @@ public class World {
     public static void registerEvents() {
         CommonEvents.World.LOAD.subscribe(World::loadWorld);
 
-        CommonEvents.World.UNLOAD.subscribe(world -> getWorldMap(world).remove(world.provider.dimensionId));
+        CommonEvents.World.UNLOAD.subscribe(world -> {
+            World current = getWorld(world);
+            if (current != null && current.internal == world) {
+                getWorldMap(world).remove(world.provider.dimensionId);
+                current.unload();
+            }
+        });
 
-        CommonEvents.World.TICK.subscribe(world -> onTicks.forEach(fn -> fn.accept(get(world))));
+        CommonEvents.World.TICK.subscribe(world -> {
+            World current = get(world);
+            if (current == null) return;
+            onTicks.forEach(fn -> fn.accept(current));
+            current.checkLoadedEntities();
+        });
+    }
 
-        CommonEvents.World.TICK.subscribe(world -> get(world).checkLoadedEntities());
+    private void unload() {
+        entityByID.clear();
+        entityByUUID.clear();
+        entitiesByClass.clear();
     }
 
     public static void registerClientEvnets() {
@@ -196,7 +213,8 @@ public class World {
             loadWorld(world);
         }
 
-        return getWorld(world);
+        World current = getWorld(world);
+        return current != null && current.internal == world ? current : null;
     }
 
     /** Based on dim/isRemote get the corresponding UMC world.  Not recommended for general use. */
@@ -212,6 +230,16 @@ public class World {
     /** World's internal ID, Not recommended for general use. */
     public int getId() {
         return internal.provider.dimensionId;
+    }
+
+    /** Stable across client/server and independent of translated provider names. */
+    public String getStringId() {
+        switch (getId()) {
+            case 0: return "overworld";
+            case -1: return "the_nether";
+            case 1: return "the_end";
+            default: return "dim_" + getId();
+        }
     }
 
     /* Event Methods */
@@ -356,6 +384,11 @@ public class World {
     /** Kill an entity */
     public void removeEntity(Entity entity) {
         internal.removeEntity(entity.internal);
+    }
+
+    /** Load the chunk immediately, without retaining a ticket. */
+    public void forceLoadChunkAt(Vec3i pos) {
+        if (isServer) internal.getChunkProvider().loadChunk(pos.x >> 4, pos.z >> 4);
     }
 
     /** Force a chunk for up to 5s */
